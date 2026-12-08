@@ -25,13 +25,20 @@ export interface Message {
 export type Input = string | readonly Message[];
 
 /** Logical model selector → oMLX model directory name (see setup.sh). */
-export type ModelKey = "fast" | "quality" | "moe";
+export type ModelKey = "fast" | "quality" | "moe" | "qwen4";
 
 export const MODELS: Readonly<Record<ModelKey, string>> = {
   fast: "Qwen3.8-27B-oQ4e-mtp", // 27B dense, oQ4 + Lightning MTP — the driver
   quality: "Qwen3.8-27B-oQ6e-mtp", // same model at oQ6, near-lossless, ~10% slower decode
   moe: "Qwen3.6-35B-A3B-oQ4e-mtp", // 35B-A3B MoE (3B active) + MTP — fastest decode, weaker tools
+  qwen4: "Qwen4-35B-A3B-oQ4e-mtp", // Qwen4 MoE (3B active), n-gram table on SSD — needs oMLX 0.8.5+
 };
+
+export const MODEL_KEYS: readonly ModelKey[] = Object.keys(MODELS) as ModelKey[];
+
+export function isModelKey(value: string): value is ModelKey {
+  return (MODEL_KEYS as readonly string[]).includes(value);
+}
 
 export interface LocalLLMConfig {
   /** OpenAI-compatible base URL. Default: http://localhost:8000/v1 (oMLX) */

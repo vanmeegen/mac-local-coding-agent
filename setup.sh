@@ -15,31 +15,57 @@
 # Env toggles:
 #   INSTALL_QUALITY=1        also download the oQ6e "quality gear" (~24 GB)
 #   INSTALL_MOE=1            also download the Qwen3.6-35B-A3B MoE "speed gear" (~20 GB)
+#   INSTALL_QWEN4=1          also download Qwen4-35B-A3B oQ4e + MTP (~35 GB on disk, ~22 GB
+#                            in RAM with the n-gram table on SSD); needs oMLX >= 0.8.5
+#   QWEN4_SPEC=mtp           Qwen4 speculative decoding: mtp (Lightning MTP, default) |
+#                            dflash (DFlash2 drafter, ~0.8 GB extra, oMLX >= 0.8.6rc1) | off
 #   INSTALL_OPENCODE=0       skip installing OpenCode / copying the config
 #   INSTALL_OLLAMA_FALLBACK=1  also set up Ollama 0.34+ with qwen3.8-coder (fallback only)
 #   OMLX_CONTEXT=131072      per-model max context window for oMLX (tokens)
 #   OMLX_SSD_CACHE=50GB      cap for oMLX's on-disk prefix cache ("auto" = half the free disk)
+#   OMLX_MEMORY_GUARD=aggressive  oMLX memory guard tier (safe | balanced | aggressive)
 #
 set -euo pipefail
 
 INSTALL_QUALITY="${INSTALL_QUALITY:-0}"
 INSTALL_MOE="${INSTALL_MOE:-0}"
+INSTALL_QWEN4="${INSTALL_QWEN4:-0}"
+QWEN4_SPEC="${QWEN4_SPEC:-mtp}"
 INSTALL_OPENCODE="${INSTALL_OPENCODE:-1}"
 INSTALL_OLLAMA_FALLBACK="${INSTALL_OLLAMA_FALLBACK:-0}"
 OMLX_CONTEXT="${OMLX_CONTEXT:-131072}"
 OMLX_SSD_CACHE="${OMLX_SSD_CACHE:-50GB}"
+OMLX_MEMORY_GUARD="${OMLX_MEMORY_GUARD:-aggressive}"
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OMLX_URL="http://localhost:8000"
 OMLX_HOME="$HOME/.omlx"
 OMLX_MODEL_DIR="$OMLX_HOME/models"
 OMLX_MIN_VERSION="0.7.0"
+# Qwen4 (model_type qwen4_moe) loads from 0.8.5; DFlash for Qwen4 from 0.8.6rc1.
+if [[ "$INSTALL_QWEN4" == "1" ]]; then
+  case "$QWEN4_SPEC" in
+    mtp|off) OMLX_MIN_VERSION="0.8.5" ;;
+    dflash)  OMLX_MIN_VERSION="0.8.6" ;;
+    *) printf 'QWEN4_SPEC must be mtp, dflash or off (got %s)\n' "$QWEN4_SPEC" >&2; exit 1 ;;
+  esac
+fi
 
 # oMLX-native checkpoints (oQ = oMLX mixed-precision quant, "-mtp" = the
 # model's own multi-token-prediction head kept for Lightning MTP).
 DRIVER_REPO="Jundot/Qwen3.8-27B-oQ4e-mtp";      DRIVER_NAME="Qwen3.8-27B-oQ4e-mtp"       # ~17 GB
 QUALITY_REPO="Jundot/Qwen3.8-27B-oQ6e-mtp";     QUALITY_NAME="Qwen3.8-27B-oQ6e-mtp"      # ~24 GB
 MOE_REPO="Jundot/Qwen3.6-35B-A3B-oQ4e-mtp";     MOE_NAME="Qwen3.6-35B-A3B-oQ4e-mtp"      # ~20 GB
+QWEN4_REPO="mlx-community/Qwen4-35B-A3B-oQ4e-mtp"; QWEN4_NAME="Qwen4-35B-A3B-oQ4e-mtp"   # ~35 GB
+# Pinned: this checkpoint needs trust_remote_code (tokenizer, chat encoding and
+# tool-call parser ship as Python). The four .py files at this commit were read
+# (imports only tiktoken/tokenizers/xgrammar/sglang; no network, exec or
+# subprocess). Bump the SHA only after re-reading them.
+QWEN4_REV="b2ba2a33a33b9885ec2795ad418bcf54735499d1"
+# DFlash drafter lives outside the model dir so it is not listed as a chat model.
+QWEN4_DRAFT_REPO="RadixArk/Qwen4-35B-A3B-Dflash2"
+QWEN4_DRAFT_REV="162f0a55c9d0649a91eaf7d4514df15f6c5c95c8"   # weights only, no .py
+QWEN4_DRAFT_DIR="$OMLX_HOME/drafts/Qwen4-35B-A3B-Dflash2"                                  # ~0.8 GB
 
 # Ollama fallback (only with INSTALL_OLLAMA_FALLBACK=1)
 OLLAMA_URL="http://localhost:11434"
@@ -130,13 +156,29 @@ if command -v omlx >/dev/null 2>&1; then
     ok "oMLX $ver (>= $OMLX_MIN_VERSION)."
   else
     warn "oMLX ${ver:-?} is too old (< $OMLX_MIN_VERSION). Upgrading (builds a Python env, takes a few minutes)…"
+    brew update >/dev/null || warn "brew update failed; trying the upgrade with the cached tap."
     brew upgrade jundot/omlx/omlx || die "brew upgrade omlx failed."
+    ver="$(omlx --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?' | head -1 || true)"
+    version_ge "${ver:-0}" "$OMLX_MIN_VERSION" \
+      || die "oMLX is still ${ver:-?} after upgrading; $OMLX_MIN_VERSION is required (check the jundot/omlx tap)."
   fi
 else
   info "Installing oMLX (builds a Python env, takes a few minutes)…"
   brew install jundot/omlx/omlx || die "Failed to install oMLX via Homebrew."
 fi
 command -v omlx >/dev/null 2>&1 || die "omlx not on PATH after install."
+# Qwen4's tokenizer (remote code) imports xgrammar. oMLX only bundles it with
+# the formula's --with-grammar option (adds torch, ~2 GB; patches the wheel).
+if [[ "$INSTALL_QWEN4" == "1" ]]; then
+  omlx_py="$(brew --prefix jundot/omlx/omlx)/libexec/bin/python"
+  if "$omlx_py" -c "import xgrammar" >/dev/null 2>&1; then
+    ok "oMLX has xgrammar (needed by the Qwen4 tokenizer)."
+  else
+    info "Reinstalling oMLX --with-grammar (Qwen4's tokenizer needs xgrammar; ~2 GB, a few minutes)…"
+    brew reinstall jundot/omlx/omlx --with-grammar || die "brew reinstall omlx --with-grammar failed."
+    "$omlx_py" -c "import xgrammar" >/dev/null 2>&1 || die "xgrammar still not importable in oMLX's Python ($omlx_py)."
+  fi
+fi
 
 # --- 6. OpenCode (optional, small download) ----------------------------------
 if [[ "$INSTALL_OPENCODE" == "1" ]]; then
@@ -166,8 +208,8 @@ info "Initializing the Bun project…"
 # resumes partial files and skips complete ones, so re-runs are cheap.
 mkdir -p "$OMLX_MODEL_DIR"
 
-download_model() { # $1 = HF repo, $2 = local dir name, $3 = human size hint
-  local repo="$1" name="$2" hint="$3" dir="$OMLX_MODEL_DIR/$2"
+download_model() { # $1 = HF repo, $2 = local dir name, $3 = human size hint, $4 = optional revision
+  local repo="$1" name="$2" hint="$3" rev="${4:-}" dir="$OMLX_MODEL_DIR/$2"
   # Complete = config + weights present and no partial (*.incomplete) files left
   # behind by hf in its per-directory download cache.
   if [[ -f "$dir/config.json" ]] && ls "$dir"/*.safetensors >/dev/null 2>&1 \
@@ -176,7 +218,7 @@ download_model() { # $1 = HF repo, $2 = local dir name, $3 = human size hint
     return 0
   fi
   info "Downloading $repo → $dir ($hint)…"
-  hf download "$repo" --local-dir "$dir" || die "Download of $repo failed (re-run to resume)."
+  hf download "$repo" ${rev:+--revision "$rev"} --local-dir "$dir" || die "Download of $repo failed (re-run to resume)."
   ok "Downloaded $name."
 }
 
@@ -191,6 +233,19 @@ if [[ "$INSTALL_MOE" == "1" ]]; then
 else
   info "Skipping the 35B-A3B MoE speed gear (INSTALL_MOE=1 to add it)."
 fi
+if [[ "$INSTALL_QWEN4" == "1" ]]; then
+  download_model "$QWEN4_REPO" "$QWEN4_NAME" "~35 GB" "$QWEN4_REV"
+  if [[ "$QWEN4_SPEC" == "dflash" ]]; then
+    if [[ -f "$QWEN4_DRAFT_DIR/config.json" ]]; then
+      ok "DFlash drafter already present."
+    else
+      info "Downloading $QWEN4_DRAFT_REPO → $QWEN4_DRAFT_DIR (~0.8 GB)…"
+      hf download "$QWEN4_DRAFT_REPO" --revision "$QWEN4_DRAFT_REV" --local-dir "$QWEN4_DRAFT_DIR" || die "Download of $QWEN4_DRAFT_REPO failed (re-run to resume)."
+    fi
+  fi
+else
+  info "Skipping Qwen4-35B-A3B (INSTALL_QWEN4=1 to add it)."
+fi
 
 # === oMLX settings ===========================================================
 # Server-level (~/.omlx/settings.json): only touch the keys we need.
@@ -203,10 +258,15 @@ fi
 #   cache.enabled=true — tiered RAM+SSD prefix cache (the whole point).
 #   cache.ssd_cache_max_size — capped (default 50GB); "auto" grows to half the
 #     free disk, which reached ~46 GB within a few weeks of agent use.
+#   memory.memory_guard_tier=aggressive — keeps ~2 % RAM free instead of ~8 %.
+#     With "balanced" a second ~123K-token request was rejected on 48 GB while
+#     Chrome was open (25.6 GB in use + 8.3 GB KV > 30.8 GB ceiling).
 info "Writing oMLX server settings ($OMLX_HOME/settings.json)…"
-python3 - "$OMLX_HOME/settings.json" "$OMLX_MODEL_DIR" "$OMLX_CONTEXT" "$OMLX_SSD_CACHE" <<'PY'
+python3 - "$OMLX_HOME/settings.json" "$OMLX_MODEL_DIR" "$OMLX_CONTEXT" "$OMLX_SSD_CACHE" "$OMLX_MEMORY_GUARD" <<'PY'
 import json, os, sys
-path, model_dir, ctx, ssd_max = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+path, model_dir, ctx, ssd_max, guard = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
+if guard not in ("safe", "balanced", "aggressive"):
+    sys.exit(f"OMLX_MEMORY_GUARD must be safe, balanced or aggressive, got {guard!r}")
 data = {}
 if os.path.exists(path):
     with open(path, encoding="utf-8") as f:
@@ -222,6 +282,9 @@ if model_dir not in dirs: dirs.insert(0, model_dir)
 cache = data.setdefault("cache", {})
 cache["enabled"] = True
 cache["ssd_cache_max_size"] = ssd_max
+mem = data.setdefault("memory", {})
+mem["prefill_memory_guard"] = True
+mem["memory_guard_tier"] = guard
 samp = data.setdefault("sampling", {})
 samp["max_context_window"] = max(int(samp.get("max_context_window") or 0), ctx)
 samp["max_tokens"] = max(int(samp.get("max_tokens") or 0), 32768)
@@ -247,7 +310,8 @@ info "Writing oMLX per-model settings ($OMLX_HOME/model_settings.json)…"
 python3 - "$OMLX_HOME/model_settings.json" "$OMLX_CONTEXT" \
   "$DRIVER_NAME:driver" \
   "$( [[ "$INSTALL_QUALITY" == "1" ]] && echo "$QUALITY_NAME:quality" )" \
-  "$( [[ "$INSTALL_MOE" == "1" ]] && echo "$MOE_NAME:moe" )" <<'PY'
+  "$( [[ "$INSTALL_MOE" == "1" ]] && echo "$MOE_NAME:moe" )" \
+  "$( [[ "$INSTALL_QWEN4" == "1" ]] && echo "$QWEN4_NAME:qwen4:$QWEN4_SPEC:$QWEN4_DRAFT_DIR" )" <<'PY'
 import json, os, sys
 path, ctx = sys.argv[1], int(sys.argv[2])
 entries = [a for a in sys.argv[3:] if a]
@@ -257,7 +321,7 @@ if os.path.exists(path):
         data = json.load(f)
 models = data.setdefault("models", {})
 for entry in entries:
-    name, role = entry.split(":", 1)
+    name, role, *extra = entry.split(":", 3)
     m = models.setdefault(name, {})
     m.update({
         "mtp_enabled": True,
@@ -272,8 +336,24 @@ for entry in entries:
             "driver": "Qwen3.8 27B oQ4e + MTP (driver)",
             "quality": "Qwen3.8 27B oQ6e + MTP (quality gear)",
             "moe": "Qwen3.6 35B-A3B oQ4e + MTP (speed gear)",
+            "qwen4": "Qwen4 35B-A3B oQ4e (n-gram table on SSD)",
         }[role],
     })
+    if role == "qwen4":
+        spec, draft_dir = extra
+        m.pop("mtp_num_draft_tokens", None)  # pre-0.8 key, ignored by 0.8.x
+        m.update({
+            # The tokenizer / chat template ship as Python in the repo.
+            "trust_remote_code": True,
+            # Keep the 12.8 GB n-gram (PLE) table on SSD and mmap the rows each
+            # token needs: 35.2 GB -> 22.4 GB resident, which is what makes it
+            # fit next to macOS under the ~36 GB Metal limit of a 48 GB Mac.
+            "qwen4_ple_ssd_offload": True,
+            # Lightning MTP and DFlash are mutually exclusive in oMLX.
+            "mtp_enabled": spec == "mtp",
+            "dflash_enabled": spec == "dflash",
+            "dflash_draft_model": draft_dir if spec == "dflash" else None,
+        })
     # Not pinned on purpose: a pinned model can never be LRU-evicted, so on a
     # 48 GB Mac the oQ6e/MoE gears could not load next to it (Metal caps
     # wired memory at ~37 GB by default). Reload from SSD takes ~5 s.
@@ -347,7 +427,7 @@ if [[ "$INSTALL_OPENCODE" == "1" ]]; then
   echo "Run OpenCode:             opencode   (restart after editing opencode.json)"
 fi
 echo "Claude Code (local):      omlx launch claude --model $DRIVER_NAME"
-echo "Models:                   $DRIVER_NAME (driver)$( [[ "$INSTALL_QUALITY" == "1" ]] && echo ", $QUALITY_NAME (quality)" )$( [[ "$INSTALL_MOE" == "1" ]] && echo ", $MOE_NAME (moe)" )"
+echo "Models:                   $DRIVER_NAME (driver)$( [[ "$INSTALL_QUALITY" == "1" ]] && echo ", $QUALITY_NAME (quality)" )$( [[ "$INSTALL_MOE" == "1" ]] && echo ", $MOE_NAME (moe)" )$( [[ "$INSTALL_QWEN4" == "1" ]] && echo ", $QWEN4_NAME (qwen4, $QWEN4_SPEC)" )"
 echo
 if [[ "$(sysctl -n iogpu.wired_limit_mb 2>/dev/null || echo 0)" == "0" ]]; then
   warn "Optional, per boot: let the GPU use more than macOS's default ~75% of RAM"
