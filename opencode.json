@@ -19,6 +19,10 @@
         "Qwen3.6-35B-A3B-oQ4e-mtp": {
           "name": "Qwen3.6 35B-A3B MoE + MTP (speed gear, weaker tools)",
           "tools": true
+        },
+        "Qwen4-35B-A3B-oQ4e-mtp": {
+          "name": "Qwen4 35B-A3B MoE + MTP (n-gram table on SSD, needs oMLX 0.8.5+)",
+          "tools": true
         }
       }
     },

@@ -13,7 +13,7 @@
  *   /add <path>          add a file to the conversation
  *   /run <cmd>           run a shell command, feed its output back to the model
  *   /write <path>        write the last code block to <path> (asks y/N first)
- *   /model fast|quality|moe   switch model (fast = driver, quality = oQ6, moe = 35B-A3B)
+ *   /model fast|quality|moe|qwen4   switch model (fast = driver, quality = oQ6, moe = 3.6 35B-A3B, qwen4 = Qwen4 35B-A3B)
  *   /reset               clear the conversation
  *   /save                save the transcript to a markdown file
  *   /help                show commands
@@ -21,7 +21,7 @@
  */
 
 import { createInterface, type Interface } from "node:readline";
-import { LocalLLM, type Message, type ModelKey } from "./local-llm.ts";
+import { LocalLLM, MODEL_KEYS, isModelKey, type Message } from "./local-llm.ts";
 
 const SYSTEM_PROMPT = `You are a senior TypeScript engineer pair-programming in a terminal.
 
@@ -180,7 +180,7 @@ class Agent {
           "  /add <path>     add a file to the conversation",
           "  /run <cmd>      run a command, feed output back to the model",
           "  /write <path>   write the last code block to <path>",
-          "  /model fast|quality|moe   switch model",
+          `  /model ${MODEL_KEYS.join("|")}   switch model`,
           "  /reset          clear the conversation",
           "  /save           save the transcript",
           "  /help           show this help",
@@ -228,11 +228,11 @@ class Agent {
         break;
 
       case "/model": {
-        if (arg !== "fast" && arg !== "quality" && arg !== "moe") {
-          console.log(color("yellow", "Usage: /model fast|quality|moe"));
+        if (!isModelKey(arg)) {
+          console.log(color("yellow", `Usage: /model ${MODEL_KEYS.join("|")}`));
           break;
         }
-        this.llm.use(arg as ModelKey);
+        this.llm.use(arg);
         console.log(color("dim", `Switched to ${this.llm.currentModel}`));
         break;
       }

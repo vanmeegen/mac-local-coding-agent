@@ -38,6 +38,8 @@ Heads-up on downloads: the driver model is **~17 GB**. Optional extras:
 ```sh
 INSTALL_QUALITY=1 ./setup.sh           # + Qwen3.8-27B oQ6e (~24 GB), near-lossless
 INSTALL_MOE=1 ./setup.sh               # + Qwen3.6-35B-A3B MoE (~20 GB), fastest decode
+INSTALL_QWEN4=1 ./setup.sh             # + Qwen4-35B-A3B MoE (~35 GB disk, ~22 GB RAM), needs oMLX 0.8.5+
+INSTALL_QWEN4=1 QWEN4_SPEC=dflash ./setup.sh   # same, DFlash2 drafter instead of Lightning MTP
 INSTALL_OLLAMA_FALLBACK=1 ./setup.sh   # + Ollama 0.34 with qwen3.8-coder (fallback only)
 INSTALL_OPENCODE=0 ./setup.sh          # skip OpenCode
 ```
@@ -63,7 +65,7 @@ bun src/agent.ts src/foo.ts      # preload files into context
 ```
 
 Inside the REPL: `@path` inlines a file, `/run <cmd>` feeds command output back
-to the model, `/write <path>` saves the last code block, `/model fast|quality|moe`
+to the model, `/write <path>` saves the last code block, `/model fast|quality|moe|qwen4`
 switches models, `/help` lists everything.
 
 **OpenCode:**
@@ -92,6 +94,7 @@ first request.
 | --- | --- | --- |
 | **Driver** | `Qwen3.8-27B-oQ4e-mtp` | **Default.** Qwen3.8-27B (Aug 2026, Apache 2.0, 262K context, vision) in oMLX's calibrated mixed-precision oQ4 (~17 GB) **with its MTP head kept** so Lightning MTP can draft tokens. Best tool-calling reliability of anything that fits 48 GB — testers report zero failed tool calls over multi-hour agent sessions, a clear step up from 3.6. |
 | Quality gear | `Qwen3.8-27B-oQ6e-mtp` | Same model at oQ6 (~24 GB), near-lossless. Measured only ~10 % slower decode (28 vs 31 tok/s). Use for hard refactors when speed matters less. |
+| Qwen4 | `Qwen4-35B-A3B-oQ4e-mtp` | Qwen4 MoE (Dec 2026, Apache 2.0), 35 B total / 3 B active plus a 20 B n-gram embedding table. oMLX keeps that 12.8 GB table on SSD (`qwen4_ple_ssd_offload`), so ~22 GB stays resident. No dense Qwen4 has been released yet. Needs oMLX 0.8.5+ (`INSTALL_QWEN4=1`). |
 | Speed gear | `Qwen3.6-35B-A3B-oQ4e-mtp` | MoE, 3 B active (~20 GB). 2–3x the decode speed of the dense 27B, but weaker tool-calling and lower SWE-bench (73 vs 77 for 3.6-27B; 3.8-27B is better still). Reach for it for simple, well-specified edits. |
 
 There is no small Qwen 3.8: the family is 27B dense, a 176B MoE (needs 163 GB)

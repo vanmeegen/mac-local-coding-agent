@@ -31,6 +31,7 @@ machine. Keep it that way.
 | --- | --- | --- |
 | `fast` | `Qwen3.8-27B-oQ4e-mtp` | Default driver. 27B dense, oQ4 + Lightning MTP — best tool-calling that fits 48 GB. |
 | `quality` | `Qwen3.8-27B-oQ6e-mtp` | Same model, near-lossless, ~10 % slower. Hard refactors. (`INSTALL_QUALITY=1`) |
+| `qwen4` | `Qwen4-35B-A3B-oQ4e-mtp` | Qwen4 MoE, 3B active, n-gram table on SSD (~22 GB resident). Needs oMLX 0.8.5+. (`INSTALL_QWEN4=1`) |
 | `moe` | `Qwen3.6-35B-A3B-oQ4e-mtp` | MoE, 3B active + MTP. 2–3x decode speed, weaker tools. Simple edits. (`INSTALL_MOE=1`) |
 
 Notes:
