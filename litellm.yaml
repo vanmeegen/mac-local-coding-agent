@@ -39,5 +39,8 @@ litellm_settings:
   callbacks: litellm_hooks.proxy_handler_instance
 
 general_settings:
-  # Bound to 127.0.0.1 only; no key of its own (the Claude login passes through).
-  master_key: null
+  # claude.sh generates this key once (~/.mac-local-coding-agent/litellm.key,
+  # mode 600) and sends it as x-litellm-api-key. Without a key every endpoint,
+  # admin ones included, would be open to any local process and — LiteLLM
+  # allows any CORS origin — to web pages open in your browser.
+  master_key: os.environ/LITELLM_MASTER_KEY

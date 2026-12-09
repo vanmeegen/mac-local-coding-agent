@@ -11,6 +11,9 @@ machine. Keep it that way. The one opt-in exception is `claude.sh`: it routes
 Claude Code through LiteLLM (`litellm.yaml`, 127.0.0.1:4100) so `claude-*`
 requests reach Anthropic on the user's own claude.ai login while the local
 models stay on oMLX; `litellm_hooks.py` keeps that login away from oMLX.
+LiteLLM must keep a `master_key` (random, `~/.mac-local-coding-agent/litellm.key`):
+without one every endpoint is open to local processes and, via CORS, to web
+pages. Never pin LiteLLM 1.82.7, 1.82.8 or 1.107.0 (malicious PyPI releases).
 
 ## Stack & conventions
 

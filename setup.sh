@@ -298,8 +298,11 @@ fi
 # --- 6b. LiteLLM for ./claude.sh (Claude + local models in one picker) -------
 # ./claude.sh runs Claude Code through a LiteLLM proxy (litellm.yaml) that sends
 # claude-* requests to Anthropic with your claude.ai login and the Qwen models
-# to oMLX. Own venv, pinned version (same as macvibes); bump deliberately.
-LITELLM_VERSION="1.92.0"
+# to oMLX. Own venv, pinned version; bump deliberately. 1.110.4 fixes
+# CVE-2026-84377, CVE-2026-114612 and GHSA-g5ff-637f-6q2m (all in 1.92.0) and
+# carries PyPI provenance from BerriAI's release workflow. Never pin 1.82.7,
+# 1.82.8 or 1.107.0: those PyPI releases were malicious (Mar / Oct 2026).
+LITELLM_VERSION="1.110.4"
 LITELLM_VENV="$HOME/.mac-local-coding-agent/litellm-venv"
 if command -v claude >/dev/null 2>&1; then
   if [[ -x "$LITELLM_VENV/bin/litellm" ]] \
