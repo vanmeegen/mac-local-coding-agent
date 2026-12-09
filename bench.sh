@@ -2,7 +2,7 @@
 #
 # bench.sh — quick, dependency-free tok/s check against the local server.
 #
-#   ./bench.sh                              # driver model on oMLX
+#   ./bench.sh                              # oMLX's default model (Qwen4 MoE Splash after setup.sh)
 #   ./bench.sh Qwen3.8-27B-oQ6e-mtp         # another model
 #   BASE_URL=http://localhost:11434/v1 ./bench.sh qwen3.8-coder   # Ollama fallback
 #
@@ -13,9 +13,15 @@
 #
 set -euo pipefail
 export LC_ALL=C   # printf %.1f must accept a dot regardless of the user's locale
-MODEL="${1:-Qwen3.8-27B-oQ4e-mtp}"
 BASE_URL="${BASE_URL:-http://localhost:8000/v1}"
 API_KEY="${API_KEY:-local}"
+# No model given: ask oMLX for its default (setup.sh makes the fastest installed one the default).
+omlx_default_model() {
+  curl -fsS -m 5 "${BASE_URL%/v1}/health" 2>/dev/null \
+    | python3 -c 'import json, sys; print(json.load(sys.stdin).get("default_model") or "")' 2>/dev/null || true
+}
+MODEL="${1:-$(omlx_default_model)}"
+MODEL="${MODEL:-Qwen4-35B-A3B-4bit}"
 
 req() { # $1 = json body → prints "<elapsed_s> <prompt_tokens> <completion_tokens>"
   local body="$1" start end resp

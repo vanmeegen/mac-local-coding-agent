@@ -1,0 +1,43 @@
+# litellm.yaml — LiteLLM proxy for Claude Code: Claude models AND the local
+# oMLX models in one /model picker (started by ./claude.sh on 127.0.0.1:4100).
+#
+#   claude-*          -> api.anthropic.com, unchanged. LiteLLM forwards the
+#                        claude.ai login (OAuth bearer, sk-ant-oat…) that Claude
+#                        Code sends, so these run on your subscription as usual.
+#   qwen…             -> oMLX at http://localhost:8000 (native /v1/messages,
+#                        no format translation; nothing leaves the machine).
+#
+# The model_name is the id Claude Code sends; the label shown in /model comes
+# from claude.sh's modelPicker. Keep both in sync with src/local-llm.ts.
+
+model_list:
+  # --- Claude (subscription) ---------------------------------------------------
+  - model_name: "claude-*"
+    litellm_params:
+      model: "anthropic/claude-*"
+
+  # --- local models on oMLX ------------------------------------------------------
+  - model_name: qwen4-moe-splash
+    litellm_params:
+      model: anthropic/Qwen4-35B-A3B-4bit
+      api_base: http://localhost:8000
+      api_key: omlx
+  - model_name: qwen4-moe-mlx
+    litellm_params:
+      model: anthropic/Qwen4-35B-A3B-oQ4e-mtp
+      api_base: http://localhost:8000
+      api_key: omlx
+  - model_name: qwen3.8-6bit
+    litellm_params:
+      model: anthropic/Qwen3.8-27B-oQ6e-mtp
+      api_base: http://localhost:8000
+      api_key: omlx
+
+litellm_settings:
+  telemetry: false
+  # Drops the forwarded claude.ai login for every non-claude-* model (oMLX).
+  callbacks: litellm_hooks.proxy_handler_instance
+
+general_settings:
+  # Bound to 127.0.0.1 only; no key of its own (the Claude login passes through).
+  master_key: null

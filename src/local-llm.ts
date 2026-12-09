@@ -25,14 +25,16 @@ export interface Message {
 export type Input = string | readonly Message[];
 
 /** Logical model selector → oMLX model directory name (see setup.sh). */
-export type ModelKey = "fast" | "quality" | "moe" | "qwen4";
+export type ModelKey = "qwen4-moe-splash" | "qwen4-moe-mlx" | "qwen3.8-6bit";
 
+/** Ordered fastest first: the agent falls back along this order when a model is not installed. */
 export const MODELS: Readonly<Record<ModelKey, string>> = {
-  fast: "Qwen3.8-27B-oQ4e-mtp", // 27B dense, oQ4 + Lightning MTP — the driver
-  quality: "Qwen3.8-27B-oQ6e-mtp", // same model at oQ6, near-lossless, ~10% slower decode
-  moe: "Qwen3.6-35B-A3B-oQ4e-mtp", // 35B-A3B MoE (3B active) + MTP — fastest decode, weaker tools
-  qwen4: "Qwen4-35B-A3B-oQ4e-mtp", // Qwen4 MoE (3B active), n-gram table on SSD — needs oMLX 0.8.5+
+  "qwen4-moe-splash": "Qwen4-35B-A3B-4bit", // default: Qwen4 35B-A3B MoE, 4-bit, served by Splash + DFlash2 behind oMLX, ~125 tok/s
+  "qwen4-moe-mlx": "Qwen4-35B-A3B-oQ4e-mtp", // same model, oQ4e + MTP on oMLX's MLX engine, ~100 tok/s
+  "qwen3.8-6bit": "Qwen3.8-27B-oQ6e-mtp", // Qwen3.8 27B dense, oQ6 (near-lossless) + Lightning MTP, ~27 tok/s
 };
+
+export const DEFAULT_MODEL_KEY: ModelKey = "qwen4-moe-splash";
 
 export const MODEL_KEYS: readonly ModelKey[] = Object.keys(MODELS) as ModelKey[];
 
@@ -45,7 +47,7 @@ export interface LocalLLMConfig {
   readonly baseURL?: string;
   /** API key. oMLX/Ollama ignore it locally, but the OpenAI wire format wants one. */
   readonly apiKey?: string;
-  /** Initial model tag. Default: MODELS.fast */
+  /** Initial model tag. Default: MODELS[DEFAULT_MODEL_KEY] (Qwen4 MoE Splash) */
   readonly model?: string;
   readonly temperature?: number;
   readonly topP?: number;
@@ -155,10 +157,10 @@ export class LocalLLM {
     this.topP = config.topP ?? DEFAULTS.topP;
     this.timeoutMs = config.timeoutMs ?? DEFAULTS.timeoutMs;
     this.retries = config.retries ?? DEFAULTS.retries;
-    this.model = config.model ?? MODELS.fast;
+    this.model = config.model ?? MODELS[DEFAULT_MODEL_KEY];
   }
 
-  /** Chainable model switch: `llm.use("quality").complete(...)`. */
+  /** Chainable model switch: `llm.use("qwen3.8-6bit").complete(...)`. */
   use(key: ModelKey): this {
     this.model = MODELS[key];
     return this;

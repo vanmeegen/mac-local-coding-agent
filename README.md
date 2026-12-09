@@ -2,16 +2,20 @@
 
 A **fully local, private, $0** AI coding setup for an Apple Silicon Mac,
 tuned for an **M5 Pro with 48 GB** (works on any M-series with 32 GB+).
-No cloud providers, no API keys, nothing leaves the machine.
+No cloud providers, no API keys, nothing leaves the machine — unless you
+opt into `claude.sh`, which puts your Claude subscription models next to the
+local ones in Claude Code.
 
-It gives you four things:
+It gives you five things:
 
 1. **`src/local-llm.ts`** — a dependency-free TypeScript client for a local,
    OpenAI-compatible LLM server (oMLX), using only Bun's native `fetch`.
 2. **`src/agent.ts`** — a minimal terminal coding agent (REPL) built on that client.
 3. **`opencode.json`** — a ready-to-use [OpenCode](https://opencode.ai) config
-   wired to oMLX, with Qwen 3.8 as the default model.
+   wired to oMLX, with Qwen4 MoE Splash as the default model.
 4. **`bench.sh`** — a 30-second tok/s check (prefill, prefix-cache hit, decode).
+5. **`claude.sh`** — Claude Code with the Claude models *and* the local models
+   in one `/model` picker (via a LiteLLM proxy).
 
 Everything talks to oMLX's OpenAI-compatible endpoint at
 `http://localhost:8000/v1` (it also serves Anthropic's `/v1/messages`, which
@@ -20,9 +24,9 @@ is how Claude Code / the Claude Agent SDK connect — see below).
 ## One-shot install
 
 On a fresh Mac (Apple Silicon), clone and run the bootstrap script. It installs
-Homebrew (if needed), Bun, the Hugging Face CLI, **oMLX 0.7.0+**, OpenCode,
-downloads the model, writes the oMLX settings (Lightning MTP on, 128K context,
-Qwen-recommended sampling) and restarts the server:
+Homebrew (if needed), Bun, the Hugging Face CLI, **oMLX 0.8.6+**, **Splash**,
+OpenCode, downloads the models, writes the oMLX settings (Splash / Lightning
+MTP, 128K context, Qwen-recommended sampling) and restarts the server:
 
 ```sh
 git clone https://github.com/vanmeegen/mac-local-coding-agent
@@ -33,14 +37,21 @@ cd mac-local-coding-agent
 `setup.sh` is **idempotent** — re-running it skips anything already installed
 and re-applies the settings without clobbering unrelated keys.
 
-Heads-up on downloads: the driver model is **~17 GB**. Optional extras:
+**Without any parameters you get the fastest setup:** Qwen4-35B-A3B 4-bit,
+served by Splash with its DFlash2 drafter behind oMLX (~125 tok/s on an M5 Pro
+48 GB), is made the default model for oMLX, the terminal agent, OpenCode,
+`claude.sh` and `bench.sh`. Qwen3.8 6-Bit (`qwen3.8-6bit`, dense 27B,
+near-lossless, ~27 tok/s) is installed next to it. Downloads: **~33 GB**
+(Qwen4 + drafter) + **~24 GB** (Qwen3.8-27B). Without 48 GB RAM Qwen4 is
+skipped and Qwen3.8 6-Bit is the default (under 36 GB it needs the raised GPU
+memory limit, see Gotchas); without an M3+ on macOS 26.4+ Qwen4 runs on oMLX's
+MLX engine instead of Splash. Options:
 
 ```sh
-INSTALL_QUALITY=1 ./setup.sh           # + Qwen3.8-27B oQ6e (~24 GB), near-lossless
-INSTALL_MOE=1 ./setup.sh               # + Qwen3.6-35B-A3B MoE (~20 GB), fastest decode
-INSTALL_QWEN4=1 ./setup.sh             # + Qwen4-35B-A3B MoE (~35 GB disk, ~22 GB RAM), needs oMLX 0.8.5+
-INSTALL_QWEN4=1 QWEN4_SPEC=dflash ./setup.sh   # same, DFlash2 drafter instead of Lightning MTP
-INSTALL_OLLAMA_FALLBACK=1 ./setup.sh   # + Ollama 0.34 with qwen3.8-coder (fallback only)
+INSTALL_QWEN4=0 ./setup.sh             # no Qwen4: Qwen3.8 6-Bit is the default
+QWEN4_ENGINE=omlx ./setup.sh           # Qwen4 MoE MLX: oQ4e + MTP on oMLX's own engine (~100 tok/s)
+QWEN4_ENGINE=both ./setup.sh           # both Qwen4 MoE variants (Splash stays the default)
+INSTALL_OLLAMA_FALLBACK=1 ./setup.sh   # + Ollama 0.34 with qwen3.8-coder (for Ollama-only tools)
 INSTALL_OPENCODE=0 ./setup.sh          # skip OpenCode
 ```
 
@@ -53,20 +64,21 @@ step it automates (Homebrew → Bun → hf → oMLX → OpenCode → model downl
 **Benchmark first** (so you know what "normal" looks like on your box):
 
 ```sh
-./bench.sh                      # driver model
+./bench.sh                      # default model (Qwen4 MoE Splash)
 ./bench.sh Qwen3.8-27B-oQ6e-mtp # any other oMLX model
 ```
 
 **Terminal agent:**
 
 ```sh
-bun src/agent.ts                 # start the REPL
+bun src/agent.ts                 # start the REPL (Qwen4 MoE Splash)
 bun src/agent.ts src/foo.ts      # preload files into context
 ```
 
 Inside the REPL: `@path` inlines a file, `/run <cmd>` feeds command output back
-to the model, `/write <path>` saves the last code block, `/model fast|quality|moe|qwen4`
-switches models, `/help` lists everything.
+to the model, `/write <path>` saves the last code block, `/model qwen4-moe-splash|qwen4-moe-mlx|qwen3.8-6bit`
+switches models, `/help` lists everything. If the default model is not
+installed, the agent picks the fastest one that is.
 
 **OpenCode:**
 
@@ -78,11 +90,48 @@ opencode
 Restart OpenCode after editing `opencode.json` — config changes are read at
 startup.
 
-**Claude Code against the local model** (oMLX sets all the env vars for you):
+**Claude Code with Claude and local models side by side:**
 
 ```sh
-omlx launch claude --model Qwen3.8-27B-oQ4e-mtp
+./claude.sh                    # starts on Qwen4 MoE Splash; /model lists Opus, Fable, Sonnet, Haiku + the local models
+./claude.sh --model opus       # start on a Claude model (any claude argument works)
+omlx launch claude --model Qwen4-35B-A3B-4bit   # local only: nothing leaves the machine
 ```
+
+The `/model` picker in `./claude.sh` (captured on the reference machine):
+
+```
+    1. Default (recommended)  Opus 5.5 · Best for everyday, complex tasks
+    2. Opus                   Opus 5.5 · Best for everyday, complex tasks
+    3. Fable                  Fable 5.2 · Most capable for your hardest and longest-running tasks
+    4. Sonnet                 Sonnet 5.5 · Efficient for routine tasks
+    5. Haiku                  Haiku 5.5 · Fastest for quick answers
+  ❯ 6. Qwen4 MoE Splash ✔     Local · Qwen4 35B-A3B via Splash · ~125 tok/s
+    7. Qwen4 MoE MLX          Local · Qwen4 35B-A3B on oMLX · ~100 tok/s
+    8. Qwen3.8 6-Bit          Local · Qwen3.8 27B, near-lossless · ~27 tok/s
+```
+
+How it works: `claude.sh` starts a [LiteLLM](https://docs.litellm.ai) proxy on
+`127.0.0.1:4100` (`litellm.yaml`, own venv under `~/.mac-local-coding-agent`,
+pinned version, installed by `setup.sh` when Claude Code is present) and points
+Claude Code at it. `claude-*` requests go unchanged to Anthropic with your
+claude.ai login (your subscription, as in a plain `claude`); the local model
+ids go to oMLX. `litellm_hooks.py` drops your login from every non-Claude
+request, so oMLX never sees it. The labels come from Claude Code's
+`modelPicker` setting, passed with `--settings` for this session only — a plain
+`claude` is not changed. Good to know:
+
+- Switching models mid-conversation works in both directions (tested Qwen4 →
+  Sonnet → Qwen4 with the history intact); Claude Code asks for confirmation
+  because the new model re-reads the whole conversation.
+- Pick a local model with `s` (*this session only*), not Enter: Enter saves it
+  as the default for new sessions, and a plain `claude` cannot reach it.
+- Local models have a 128K window (Claude: 1M). A conversation already longer
+  than that cannot continue on a local model.
+- Remote Control is off in these sessions (Claude Code disables it whenever
+  `ANTHROPIC_BASE_URL` points elsewhere). Anthropic does not support non-Claude
+  models behind a gateway — the local rows are on you, the Claude rows are
+  regular subscription traffic.
 
 Scripted / CI use of OpenCode: close stdin (`opencode run … </dev/null`),
 otherwise `opencode run` can sit waiting on the terminal before it sends the
@@ -92,10 +141,19 @@ first request.
 
 | Role | oMLX model id | Notes |
 | --- | --- | --- |
-| **Driver** | `Qwen3.8-27B-oQ4e-mtp` | **Default.** Qwen3.8-27B (Aug 2026, Apache 2.0, 262K context, vision) in oMLX's calibrated mixed-precision oQ4 (~17 GB) **with its MTP head kept** so Lightning MTP can draft tokens. Best tool-calling reliability of anything that fits 48 GB — testers report zero failed tool calls over multi-hour agent sessions, a clear step up from 3.6. |
-| Quality gear | `Qwen3.8-27B-oQ6e-mtp` | Same model at oQ6 (~24 GB), near-lossless. Measured only ~10 % slower decode (28 vs 31 tok/s). Use for hard refactors when speed matters less. |
-| Qwen4 | `Qwen4-35B-A3B-oQ4e-mtp` | Qwen4 MoE (Dec 2026, Apache 2.0), 35 B total / 3 B active plus a 20 B n-gram embedding table. oMLX keeps that 12.8 GB table on SSD (`qwen4_ple_ssd_offload`), so ~22 GB stays resident. No dense Qwen4 has been released yet. Needs oMLX 0.8.5+ (`INSTALL_QWEN4=1`). |
-| Speed gear | `Qwen3.6-35B-A3B-oQ4e-mtp` | MoE, 3 B active (~20 GB). 2–3x the decode speed of the dense 27B, but weaker tool-calling and lower SWE-bench (73 vs 77 for 3.6-27B; 3.8-27B is better still). Reach for it for simple, well-specified edits. |
+| **Qwen4 MoE Splash** (`qwen4-moe-splash`) | `Qwen4-35B-A3B-4bit` | **Default.** Qwen4 MoE (Dec 2026, Apache 2.0), 35 B total / 3 B active plus a 20 B n-gram embedding table. **Fastest option:** oMLX hands this model to the [Splash](https://github.com/incoai/splash) engine (`external_engine: splash`, DFlash2 drafter, n-gram table streamed from SSD). Same endpoint and model id as every other model. No dense Qwen4 has been released yet. |
+| Qwen4 MoE MLX (`qwen4-moe-mlx`) | `Qwen4-35B-A3B-oQ4e-mtp` | Same model as oMLX's calibrated oQ4e with Lightning MTP on oMLX's own engine; ~22 GB resident with `qwen4_ple_ssd_offload`. Needs `--with-grammar` (setup.sh does it) and `trust_remote_code` (pinned, reviewed revision). |
+| Qwen3.8 6-Bit (`qwen3.8-6bit`) | `Qwen3.8-27B-oQ6e-mtp` | Qwen3.8-27B (Aug 2026, Apache 2.0, 262K context, vision), dense, in oMLX's calibrated mixed-precision oQ6 (~24 GB, near-lossless) **with its MTP head kept** so Lightning MTP can draft tokens. Best tool-calling reliability of anything that fits 48 GB — testers report zero failed tool calls over multi-hour agent sessions. ~27 tok/s; use it for hard refactors, or as the default without Qwen4. (Earlier versions also installed the oQ4 build, `Qwen3.8-27B-oQ4e-mtp`, only ~10 % faster; `setup.sh` no longer does.) |
+
+Qwen4 decode on an M5 Pro 48 GB (20-core GPU), real code, cold prompts, tok/s:
+
+| Engine | 512-token codegen | 4k | 16k | 76k ctx | 76k TTFT |
+| --- | --- | --- | --- | --- | --- |
+| Splash, mlx-community 4-bit (via oMLX) | 129 | 137 | 123 | 112 | 31 s |
+| Splash, same, standalone | 140 | 127 | 122 | 123 | 32 s |
+| Splash, unsloth UD-Q4_K_M GGUF | 118 | 114 | 111 | 103 | 31 s |
+| oMLX MLX engine, oQ4e + MTP | 101 | 112 | 103 | 82 | 33 s |
+| Qwen3.8-27B oQ4e + MTP (for scale; oQ6e ~10 % slower) | — | 27 | 33 | 23 | 215 s |
 
 There is no small Qwen 3.8: the family is 27B dense, a 176B MoE (needs 163 GB)
 and an API-only Max. Qwen 3.8 has no "Coder" variant either — the base model
@@ -178,11 +236,11 @@ prompt, 256 generated tokens, no `iogpu.wired_limit_mb` tweak). Rows are oMLX
 | `Qwen3.8-27B-oQ4e-mtp`, MTP off | — | — | 16.5 tok/s |
 | `Qwen3.8-27B-oQ6e-mtp` | 412 tok/s (20.0 s) | 0.63 s (32x) | 27.8 tok/s |
 
-So Lightning MTP is worth **1.9x** on decode, and the oQ6e quality gear costs
+So Lightning MTP is worth **1.9x** on decode, and the oQ6e variant costs
 only ~10 % decode (not the 30 % you'd expect from weight size alone, because
 MTP acceptance is slightly higher on the better quant).
 
-Real harness turns against the same server (one file-write task, driver model):
+Real harness turns against the same server (one file-write task, Qwen3.8-27B oQ4e):
 
 | Harness | Prompt tokens / turn | Turn 1 (cold) | Turn 2 (cache hit) | Total |
 | --- | --- | --- | --- | --- |
@@ -193,7 +251,7 @@ The second turn is fast in both because the whole prefix comes from the
 cache; Claude Code's bigger system prompt only costs once per session.
 <!-- BENCH:END -->
 
-Rules of thumb: the 35B-A3B MoE decodes ~2–3x faster than the dense 27B; an
+Rules of thumb: the Qwen4 MoE (3 B active) decodes ~4x faster than the dense 27B; an
 M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
 
 ## Gotchas
@@ -210,12 +268,13 @@ M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
   oMLX admin UI (*thinking budget*) rather than disabling it.
 - **Context.** `setup.sh` sets 128K per model (`OMLX_CONTEXT=…` to change).
   Qwen 3.8's KV cache costs only ~64 KB per token (16 of 64 layers are full
-  attention), so 128K is ~8 GB — fine next to a 17 GB model. Claude Code
+  attention), so 128K is ~8 GB — fine next to the 22 GB oQ6e. Claude Code
   needs at least 48K.
 - **Memory headroom / switching gears.** macOS lets the GPU wire only ~75 %
-  of RAM by default (37.4 GB of 48). The driver (16 GB) plus 128K context is
-  fine, but the driver and the oQ6e gear (22 GB) do **not** fit side by side, so
-  oMLX evicts the idle one when you switch models (LRU, ~5 s reload from SSD).
+  of RAM by default (37.4 GB of 48). Each model fits on its own with 128K
+  context, but Qwen4 (24 GB) and Qwen3.8 6-Bit (22 GB) do **not** fit next to
+  each other, so oMLX evicts the idle one when you switch models (LRU, ~5 s
+  reload from SSD).
   That is why `setup.sh` does not pin any model — a pinned model can never be
   evicted and the second one would fail with a 507. If you want both resident
   (instant switching), raise the limit per boot:
@@ -231,7 +290,7 @@ M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
 - **Ollama fallback** (`INSTALL_OLLAMA_FALLBACK=1`) builds `qwen3.8-coder`
   from the library `qwen3.8:27b-mtp-q4_K_M` tag with `num_ctx 65536`. Use it
   only for tools that speak Ollama-only APIs — not as the agent driver (see
-  above).
+  above); it is not wired into OpenCode.
 
 ## Which harness
 
@@ -241,20 +300,21 @@ M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
 - **Pi** (`pi.dev`): system prompt + 4 tools under ~1,000 tokens — the least
   prefill per turn and the fastest median turn time in harness comparisons.
   `omlx launch pi` sets it up.
-- **Claude Code / Claude Agent SDK**: works out of the box via oMLX's
-  `/v1/messages`. It sends the largest system prompt and tool set of the three
+- **Claude Code / Claude Agent SDK**: `./claude.sh` (Claude + local, see
+  Quickstart) or local-only via oMLX's `/v1/messages`. It sends the largest system prompt and tool set of the three
   (roughly 2–3x the input tokens per session of Codex or Qwen-Code in
   published comparisons), so the prefix cache is essential. `omlx launch claude`
-  sets the right env — the important ones if you wire it yourself:
+  sets the right env for local-only use — the important ones if you wire it
+  yourself:
 
   ```sh
   ANTHROPIC_BASE_URL=http://localhost:8000
   ANTHROPIC_AUTH_TOKEN=omlx            # or your oMLX api key
   ANTHROPIC_API_KEY=                   # empty
-  ANTHROPIC_DEFAULT_OPUS_MODEL=Qwen3.8-27B-oQ4e-mtp
-  ANTHROPIC_DEFAULT_SONNET_MODEL=Qwen3.8-27B-oQ4e-mtp
-  ANTHROPIC_DEFAULT_HAIKU_MODEL=Qwen3.8-27B-oQ4e-mtp
-  CLAUDE_CODE_SUBAGENT_MODEL=Qwen3.8-27B-oQ4e-mtp
+  ANTHROPIC_DEFAULT_OPUS_MODEL=Qwen4-35B-A3B-4bit
+  ANTHROPIC_DEFAULT_SONNET_MODEL=Qwen4-35B-A3B-4bit
+  ANTHROPIC_DEFAULT_HAIKU_MODEL=Qwen4-35B-A3B-4bit
+  CLAUDE_CODE_SUBAGENT_MODEL=Qwen4-35B-A3B-4bit
   CLAUDE_CODE_ATTRIBUTION_HEADER=0     # per-request header breaks prefix caching
   CLAUDE_CODE_MAX_CONTEXT_TOKENS=131072
   CLAUDE_CODE_AUTO_COMPACT_WINDOW=131072
