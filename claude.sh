@@ -21,6 +21,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="$HOME/.mac-local-coding-agent"
 LITELLM_BIN="$STATE_DIR/litellm-venv/bin/litellm"
+KEY_FILE="$STATE_DIR/litellm.key"
 LITELLM_PORT="${LITELLM_PORT:-4100}"
 LITELLM_URL="http://127.0.0.1:$LITELLM_PORT"
 OMLX_URL="${OMLX_URL:-http://localhost:8000}"
@@ -35,17 +36,39 @@ LOCAL_MODELS=(
 
 die() { printf '✗ %s\n' "$*" >&2; exit 1; }
 litellm_up() { curl -fsS -m 2 "$LITELLM_URL/health/liveliness" >/dev/null 2>&1; }
+http_code() { curl -s -o /dev/null -w '%{http_code}' -m 3 "$@" || true; }
+# Ours = answers with this setup's key and refuses requests without it.
+litellm_ours() {
+  [[ "$(http_code -H "x-litellm-api-key: $LITELLM_KEY" "$LITELLM_URL/model/info")" == 200 \
+     && "$(http_code "$LITELLM_URL/model/info")" != 200 ]]
+}
 
 command -v claude >/dev/null 2>&1 || die "Claude Code is not installed (https://claude.com/claude-code)."
+
+# LiteLLM's own key (litellm.yaml master_key): without it any local process or
+# web page could use the proxy. Generated once, readable only by you.
+mkdir -p "$STATE_DIR"
+if [[ ! -s "$KEY_FILE" ]]; then
+  ( umask 077 && printf 'sk-local-%s\n' "$(openssl rand -hex 24)" >"$KEY_FILE" ) \
+    || die "Could not write $KEY_FILE"
+fi
+LITELLM_KEY="$(tr -d '\n' <"$KEY_FILE")"
+
+if litellm_up && ! litellm_ours; then
+  echo "Restarting LiteLLM on $LITELLM_URL (the running instance does not require this setup's key)…"
+  pkill -f "$LITELLM_BIN" || true
+  for _ in $(seq 1 20); do litellm_up || break; sleep 0.5; done
+  litellm_up && die "Port $LITELLM_PORT is in use by another LiteLLM — stop it or set LITELLM_PORT."
+fi
 if ! litellm_up; then
   [[ -x "$LITELLM_BIN" ]] || die "LiteLLM is not installed — run ./setup.sh."
-  mkdir -p "$STATE_DIR"
   echo "Starting LiteLLM on $LITELLM_URL (log: $STATE_DIR/litellm.log)…"
   # cd: LiteLLM loads litellm_hooks.py from next to the config. exec + the
   # redirects on the subshell: nothing keeps this script's stdout open, so
   # `./claude.sh -p … | tail` ends when Claude Code does.
-  ( cd "$REPO_DIR" && exec nohup "$LITELLM_BIN" --config "$REPO_DIR/litellm.yaml" \
-      --host 127.0.0.1 --port "$LITELLM_PORT" ) </dev/null >"$STATE_DIR/litellm.log" 2>&1 &
+  ( cd "$REPO_DIR" && export LITELLM_MASTER_KEY="$LITELLM_KEY" \
+      && exec nohup "$LITELLM_BIN" --config "$REPO_DIR/litellm.yaml" \
+         --host 127.0.0.1 --port "$LITELLM_PORT" ) </dev/null >"$STATE_DIR/litellm.log" 2>&1 &
   for _ in $(seq 1 60); do litellm_up && break; sleep 1; done
   litellm_up || die "LiteLLM did not come up — see $STATE_DIR/litellm.log"
 fi
@@ -75,9 +98,9 @@ if [[ -n "$start_model" ]] && ! printf '%s\n' "$@" | grep -qE '^--model(=|$)'; t
 fi
 
 export ANTHROPIC_BASE_URL="$LITELLM_URL"
-# LiteLLM keeps Authorization (your claude.ai login) for Anthropic only when the
-# client authenticates to LiteLLM with this header instead.
-export ANTHROPIC_CUSTOM_HEADERS="x-litellm-api-key: local"
+# Authenticates to LiteLLM. Doing that with this header (not Authorization) is
+# also what makes LiteLLM pass your claude.ai login on to Anthropic.
+export ANTHROPIC_CUSTOM_HEADERS="x-litellm-api-key: $LITELLM_KEY"
 # Real window of the local models; Claude Code applies it only to non-claude ids.
 export CLAUDE_CODE_MAX_CONTEXT_TOKENS="${CLAUDE_CODE_MAX_CONTEXT_TOKENS:-131072}"
 # The per-request attribution header changes the prompt every turn, which would
