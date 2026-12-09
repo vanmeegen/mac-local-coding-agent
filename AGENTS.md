@@ -7,7 +7,10 @@ Guidance for AI coding agents (and humans) working in this repo.
 A **local-only, $0** AI coding toolkit. Everything runs against oMLX on
 `http://localhost:8000/v1` (OpenAI-compatible) / `http://localhost:8000/v1/messages`
 (Anthropic-compatible). No cloud providers, no API keys, nothing leaves the
-machine. Keep it that way.
+machine. Keep it that way. The one opt-in exception is `claude.sh`: it routes
+Claude Code through LiteLLM (`litellm.yaml`, 127.0.0.1:4100) so `claude-*`
+requests reach Anthropic on the user's own claude.ai login while the local
+models stay on oMLX; `litellm_hooks.py` keeps that login away from oMLX.
 
 ## Stack & conventions
 
@@ -29,19 +32,26 @@ machine. Keep it that way.
 
 | Key (`/model`) | oMLX model id | When to use |
 | --- | --- | --- |
-| `fast` | `Qwen3.8-27B-oQ4e-mtp` | Default driver. 27B dense, oQ4 + Lightning MTP — best tool-calling that fits 48 GB. |
-| `quality` | `Qwen3.8-27B-oQ6e-mtp` | Same model, near-lossless, ~10 % slower. Hard refactors. (`INSTALL_QUALITY=1`) |
-| `qwen4` | `Qwen4-35B-A3B-oQ4e-mtp` | Qwen4 MoE, 3B active, n-gram table on SSD (~22 GB resident). Needs oMLX 0.8.5+. (`INSTALL_QWEN4=1`) |
-| `moe` | `Qwen3.6-35B-A3B-oQ4e-mtp` | MoE, 3B active + MTP. 2–3x decode speed, weaker tools. Simple edits. (`INSTALL_MOE=1`) |
+| `qwen4-moe-splash` | `Qwen4-35B-A3B-4bit` | **Default.** Qwen4 MoE Splash: Qwen4 35B MoE, 3B active, served by **Splash** (DFlash2) behind oMLX — fastest (~125 tok/s). Installed by plain `./setup.sh` on 48 GB+. |
+| `qwen4-moe-mlx` | `Qwen4-35B-A3B-oQ4e-mtp` | Qwen4 MoE MLX: same model, oQ4e + MTP on oMLX's MLX engine (~100 tok/s). (`QWEN4_ENGINE=omlx` or `both`) |
+| `qwen3.8-6bit` | `Qwen3.8-27B-oQ6e-mtp` | Qwen3.8 6-Bit: 27B dense, oQ6 (near-lossless) + Lightning MTP (~27 tok/s) — most reliable tool-calling, hard refactors. Always installed; default when Qwen4 is not installed (`INSTALL_QWEN4=0`, < 48 GB). |
 
 Notes:
-- Server = **oMLX 0.7.0+** (brew tap `jundot/omlx`). Lightning MTP, the
+- The default model lives in one place per tool: `is_default` in
+  `~/.omlx/model_settings.json` (oMLX, `/health`, `bench.sh`),
+  `DEFAULT_MODEL_KEY` in `src/local-llm.ts`, `model`/`small_model` in
+  `opencode.json` and the first row of `LOCAL_MODELS` in `claude.sh`. The
+  `/model` keys are also the LiteLLM aliases (`litellm.yaml`) and the
+  `claude.sh` picker ids — keep all of them in sync.
+- Server = **oMLX 0.8.6+** (brew tap `jundot/omlx`) plus **Splash 1.7.6+**
+  (brew tap `incoai/tap`) for Qwen4. Lightning MTP, the
   RAM+SSD prefix cache and Qwen-recommended sampling are configured per model in
   `~/.omlx/model_settings.json` by `setup.sh`; the admin UI is at `/admin`.
 - **Do not lower the temperature** for "reliability": Qwen 3.8's tool calls are
   stable at the model-card defaults (1.0 / 0.95 / top_k 20) and MTP acceptance
   drops at low temperature.
-- Ollama is a **fallback only** (`INSTALL_OLLAMA_FALLBACK=1`): since 0.32 it
+- Ollama is a **fallback only** for Ollama-only tools (`INSTALL_OLLAMA_FALLBACK=1`,
+  not in `opencode.json`): since 0.32 it
   re-prefills the whole prompt on every request for Qwen's hybrid attention.
 - `tools: true` is required per-model in `opencode.json` or tools never fire.
 

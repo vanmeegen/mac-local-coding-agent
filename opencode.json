@@ -3,45 +3,28 @@
   "provider": {
     "omlx": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "oMLX (local, MLX + Lightning MTP)",
+      "name": "oMLX (local: Splash + MLX/MTP)",
       "options": {
         "baseURL": "http://localhost:8000/v1"
       },
       "models": {
-        "Qwen3.8-27B-oQ4e-mtp": {
-          "name": "Qwen3.8 27B oQ4e + MTP (driver: fast, reliable tools)",
-          "tools": true
-        },
-        "Qwen3.8-27B-oQ6e-mtp": {
-          "name": "Qwen3.8 27B oQ6e + MTP (quality gear, ~10% slower)",
-          "tools": true
-        },
-        "Qwen3.6-35B-A3B-oQ4e-mtp": {
-          "name": "Qwen3.6 35B-A3B MoE + MTP (speed gear, weaker tools)",
+        "Qwen4-35B-A3B-4bit": {
+          "name": "Qwen4 MoE Splash (default, ~125 tok/s)",
           "tools": true
         },
         "Qwen4-35B-A3B-oQ4e-mtp": {
-          "name": "Qwen4 35B-A3B MoE + MTP (n-gram table on SSD, needs oMLX 0.8.5+)",
+          "name": "Qwen4 MoE MLX (~100 tok/s)",
           "tools": true
-        }
-      }
-    },
-    "ollama": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "Ollama (fallback, no prefix cache on Qwen)",
-      "options": {
-        "baseURL": "http://localhost:11434/v1"
-      },
-      "models": {
-        "qwen3.8-coder": {
-          "name": "Qwen3.8 27B MTP GGUF (Ollama fallback)",
+        },
+        "Qwen3.8-27B-oQ6e-mtp": {
+          "name": "Qwen3.8 6-Bit (~27 tok/s, near-lossless)",
           "tools": true
         }
       }
     }
   },
-  "model": "omlx/Qwen3.8-27B-oQ4e-mtp",
-  "small_model": "omlx/Qwen3.8-27B-oQ4e-mtp",
+  "model": "omlx/Qwen4-35B-A3B-4bit",
+  "small_model": "omlx/Qwen4-35B-A3B-4bit",
   "permission": {
     "edit": "allow",
     "webfetch": "allow",

@@ -13,7 +13,8 @@
  *   /add <path>          add a file to the conversation
  *   /run <cmd>           run a shell command, feed its output back to the model
  *   /write <path>        write the last code block to <path> (asks y/N first)
- *   /model fast|quality|moe|qwen4   switch model (fast = driver, quality = oQ6, moe = 3.6 35B-A3B, qwen4 = Qwen4 35B-A3B)
+ *   /model <key>         switch model: qwen4-moe-splash (default), qwen4-moe-mlx,
+ *                        qwen3.8-6bit
  *   /reset               clear the conversation
  *   /save                save the transcript to a markdown file
  *   /help                show commands
@@ -21,7 +22,7 @@
  */
 
 import { createInterface, type Interface } from "node:readline";
-import { LocalLLM, MODEL_KEYS, isModelKey, type Message } from "./local-llm.ts";
+import { LocalLLM, MODELS, MODEL_KEYS, isModelKey, type Message } from "./local-llm.ts";
 
 const SYSTEM_PROMPT = `You are a senior TypeScript engineer pair-programming in a terminal.
 
@@ -142,6 +143,17 @@ class Agent {
       console.log(color("green", "ok"));
       if (models.length > 0) {
         console.log(color("dim", `Available: ${models.join(", ")}`));
+        if (!models.includes(this.llm.currentModel)) {
+          // Default (Qwen4 MoE Splash) not installed, e.g. INSTALL_QWEN4=0 or
+          // < 48 GB RAM: take the fastest model that is (MODELS is ordered).
+          const fallback = MODEL_KEYS.find((key) => models.includes(MODELS[key]));
+          if (fallback !== undefined) {
+            console.log(
+              color("yellow", `${this.llm.currentModel} is not installed — using ${MODELS[fallback]}.`),
+            );
+            this.llm.use(fallback);
+          }
+        }
       }
     } catch {
       console.log(color("red", "unreachable"));
