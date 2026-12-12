@@ -21,12 +21,27 @@ Everything talks to oMLX's OpenAI-compatible endpoint at
 `http://localhost:8000/v1` (it also serves Anthropic's `/v1/messages`, which
 is how Claude Code / the Claude Agent SDK connect — see below).
 
+## What we run (Dec 2026)
+
+- **Model: Qwen4 35B MoE** (`Qwen4-35B-A3B-4bit`, 3B active). Very good coding
+  and tool-calling results in daily use, at ~125 tok/s on an M5 Pro 48 GB.
+- **Engine: Splash behind oMLX.** This pairing is the fastest we measured —
+  ahead of oMLX's own MLX engine (~100 tok/s) and of Splash with a GGUF (see
+  the table under [The models](#the-models)). oMLX stays the single endpoint.
+- **Context: 256K** (262,144 tokens, the model's full window) for Qwen4 Splash;
+  the other two models stay at 128K.
+- **Fallback: Qwen3.8 6-Bit** (~27 tok/s) for hard refactors. Qwen3.8 4-Bit,
+  Qwen3.6 and Ollama are no longer installed.
+- **Claude Code:** `./claude.sh` adds the local models to Claude's `/model`
+  list through LiteLLM 1.110.4, protected by its own random key.
+
 ## One-shot install
 
 On a fresh Mac (Apple Silicon), clone and run the bootstrap script. It installs
 Homebrew (if needed), Bun, the Hugging Face CLI, **oMLX 0.8.6+**, **Splash**,
 OpenCode, downloads the models, writes the oMLX settings (Splash / Lightning
-MTP, 128K context, Qwen-recommended sampling) and restarts the server:
+MTP, 256K context for Qwen4 Splash and 128K for the other models,
+Qwen-recommended sampling) and restarts the server:
 
 ```sh
 git clone https://github.com/vanmeegen/mac-local-coding-agent
@@ -268,7 +283,10 @@ M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
 - **Thinking mode is on** and Qwen 3.8 handles it cleanly (3.6 needed it off to
   avoid loops). If a task is simple and you want speed, cap it per model in the
   oMLX admin UI (*thinking budget*) rather than disabling it.
-- **Context.** `setup.sh` sets 128K per model (`OMLX_CONTEXT=…` to change).
+- **Context.** `setup.sh` sets 256K for Qwen4 MoE Splash
+  (`QWEN4_SPLASH_CONTEXT=…`) and 128K for the other models (`OMLX_CONTEXT=…`).
+  `claude.sh` still tells Claude Code 128K for local models
+  (`CLAUDE_CODE_MAX_CONTEXT_TOKENS=262144 ./claude.sh` to use the full window).
   Qwen 3.8's KV cache costs only ~64 KB per token (16 of 64 layers are full
   attention), so 128K is ~8 GB — fine next to the 22 GB oQ6e. Claude Code
   needs at least 48K.

@@ -50,6 +50,9 @@ Notes:
   (brew tap `incoai/tap`) for Qwen4. Lightning MTP, the
   RAM+SSD prefix cache and Qwen-recommended sampling are configured per model in
   `~/.omlx/model_settings.json` by `setup.sh`; the admin UI is at `/admin`.
+- Context window: 256K (262144) for Qwen4 MoE Splash (`QWEN4_SPLASH_CONTEXT`),
+  128K for the other models (`OMLX_CONTEXT`). Splash behind oMLX is the
+  fastest measured setup; keep it the default.
 - **Do not lower the temperature** for "reliability": Qwen 3.8's tool calls are
   stable at the model-card defaults (1.0 / 0.95 / top_k 20) and MTP acceptance
   drops at low temperature.

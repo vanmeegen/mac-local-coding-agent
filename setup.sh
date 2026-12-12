@@ -6,7 +6,7 @@
 # Installs Homebrew (if needed), Bun, the Hugging Face CLI, oMLX, Splash,
 # OpenCode, downloads Qwen4-35B-A3B (default model) and Qwen3.8-27B 6-Bit
 # into oMLX's model directory, writes the oMLX server + per-model
-# settings (Splash/MTP, 128K context, Qwen-recommended sampling), restarts
+# settings (Splash/MTP, 256K context for Qwen4 Splash, 128K otherwise, Qwen-recommended sampling), restarts
 # oMLX and copies the OpenCode config into place — leaving everything ready.
 # If Claude Code is installed it also sets up LiteLLM for ./claude.sh (Claude
 # models via your claude.ai login + the local models in one /model picker).
@@ -33,6 +33,8 @@
 #   INSTALL_OLLAMA_FALLBACK=1  also set up Ollama 0.34+ with qwen3.8-coder (fallback for
 #                            Ollama-only tools; not wired into OpenCode)
 #   OMLX_CONTEXT=131072      per-model max context window for oMLX (tokens)
+#   QWEN4_SPLASH_CONTEXT=262144  context window of the default Qwen4 MoE Splash model
+#                            (its full native 256K window)
 #   OMLX_SSD_CACHE=50GB      cap for oMLX's on-disk prefix cache ("auto" = half the free disk)
 #   OMLX_MEMORY_GUARD=aggressive  oMLX memory guard tier (safe | balanced | aggressive)
 #
@@ -48,6 +50,7 @@ export HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 INSTALL_OPENCODE="${INSTALL_OPENCODE:-1}"
 INSTALL_OLLAMA_FALLBACK="${INSTALL_OLLAMA_FALLBACK:-0}"
 OMLX_CONTEXT="${OMLX_CONTEXT:-131072}"
+QWEN4_SPLASH_CONTEXT="${QWEN4_SPLASH_CONTEXT:-262144}"
 OMLX_SSD_CACHE="${OMLX_SSD_CACHE:-50GB}"
 OMLX_MEMORY_GUARD="${OMLX_MEMORY_GUARD:-aggressive}"
 
@@ -420,6 +423,7 @@ ok "Server settings written."
 #   mtp_num_draft_tokens    — null = adaptive depth (oMLX picks 1..3 per sequence).
 #   max_context_window      — 128K by default; Qwen3.8's KV cache is only ~64 KB/token
 #                             (16 of 64 layers are full attention), so this is cheap.
+#                             Qwen4 MoE Splash gets its full 256K ($QWEN4_SPLASH_CONTEXT).
 #   temperature/top_p/top_k — Qwen3.8 model card, thinking mode. Do NOT lower the
 #                             temperature "for reliability": it hurts MTP acceptance
 #                             and the 3.8 tool calls are stable at 1.0.
@@ -427,7 +431,7 @@ ok "Server settings written."
 #                             requests without a model id and is what /health reports.
 #                             Models are NOT pinned so oMLX can swap gears (LRU).
 info "Writing oMLX per-model settings ($OMLX_HOME/model_settings.json)…"
-python3 - "$OMLX_HOME/model_settings.json" "$OMLX_CONTEXT" "$DEFAULT_NAME" \
+QWEN4_SPLASH_CONTEXT="$QWEN4_SPLASH_CONTEXT" python3 - "$OMLX_HOME/model_settings.json" "$OMLX_CONTEXT" "$DEFAULT_NAME" \
   "$QWEN38_NAME:qwen38" \
   "$( [[ "$QWEN4_OMLX" == "1" ]] && echo "$QWEN4_NAME:qwen4:$QWEN4_SPEC:$QWEN4_DRAFT_DIR" )" \
   "$( [[ "$QWEN4_SPLASH" == "1" ]] && echo "$QWEN4S_NAME:qwen4splash:splash:$QWEN4_DRAFT_DIR" )" <<'PY'
@@ -468,6 +472,7 @@ for entry in entries:
             "mtp_enabled": False,
             "dflash_enabled": False,
             "trust_remote_code": False,
+            "max_context_window": int(os.environ["QWEN4_SPLASH_CONTEXT"]),
         })
     if role == "qwen4":
         spec, draft_dir = extra
