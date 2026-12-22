@@ -342,6 +342,58 @@ M5 Max (2x the memory bandwidth) roughly doubles all decode numbers.
   API_TIMEOUT_MS=3000000
   ```
 
+## Family chat (Open WebUI)
+
+A browser chat for the household on the same local model: accounts per person,
+PDF and Excel upload and download, `SKILL.md` skills, HTML/SVG artifacts.
+
+```sh
+./chat.sh install   # uv + Open WebUI, autostart at login, this Mac only
+                    # open http://127.0.0.1:3080 and create the admin account
+./chat.sh expose    # https://<mac>:9443 for the LAN, through Caddy
+./chat.sh upgrade   # backup, then upgrade Open WebUI (uv); brew upgrade does the rest
+./chat.sh status | stop | start | backup
+```
+
+Once, in the admin panel:
+
+1. Create one account per person, then turn signup off.
+2. The model picker offers every model oMLX serves (it asks oMLX for the
+   list), with **Qwen4 MoE Splash** as the default. To hide one from the
+   family, hide it under Admin Panel → Settings → Models. Switching can push
+   the other model out of memory, so the next answer waits for a reload.
+3. Check that users have "Skills Access", "Import Skills" and the code
+   interpreter (`chat.sh` sets these on the first start).
+
+**Code execution on the Mac (Open Terminal).** The built-in code interpreter
+runs in the browser tab and stops when that tab loses its connection.
+`./chat.sh terminal install` runs Open Terminal in a microsandbox VM instead
+(2 CPUs, 4 GB, no internet or LAN access from inside, one home folder per chat
+user). Connect it once under Admin Panel → Settings → Integrations → Open
+Terminal with the URL and key the command prints. `./chat.sh terminal upgrade`
+fetches the current image; files in the home folders are kept. Its user
+separation is not a security boundary: give access only to people who may see
+each other's files.
+
+Skills live in `skills/`; import a skill's `SKILL.md` as ZIP under Workspace →
+Skills. A skill's helper script (`skills/*/*.py`, for example `pdftool.py` of
+`pdf-bearbeiten`) is copied to `/opt/chat-tools` in the VM on every terminal
+start, or right away with `./chat.sh terminal tools`.
+
+On each family device, install and trust Caddy's root certificate
+(`pki/authorities/local/root.crt` in Caddy's storage, here
+`~/macvibes/caddy-storage/`), and give the Mac a fixed IP in the router.
+
+Settings in `chat.sh` seed the database on the first start; afterwards the admin
+panel wins. Data, key and backups are in `~/.mac-local-coding-agent/`; a backup
+contains everyone's chats. Database migrations are one-way, so a rollback needs
+the old version **and** its backup.
+
+Limits: one model for everyone (requests queue), scanned PDFs have no text to
+read, and the Mac must be on and logged in. The server is configured without
+cloud connections, but code and artifacts run in each person's browser and could
+load things from the internet.
+
 ## License
 
 See [LICENSE](./LICENSE).

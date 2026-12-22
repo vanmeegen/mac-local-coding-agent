@@ -15,6 +15,11 @@ LiteLLM must keep a `master_key` (random, `~/.mac-local-coding-agent/litellm.key
 without one every endpoint is open to local processes and, via CORS, to web
 pages. Never pin LiteLLM 1.82.7, 1.82.8 or 1.107.0 (malicious PyPI releases).
 
+`chat.sh` runs Open WebUI as a family chat against oMLX. It listens on
+127.0.0.1:3080 only; the LAN reaches it through Caddy (HTTPS, port 9443). Keep
+web search, community sharing, version checks and telemetry off, and keep
+`expose` refusing while no admin account exists.
+
 ## Stack & conventions
 
 - **Runtime:** Bun (not Node). Use `Bun.file`, `Bun.write`, `Bun.spawn`, and
@@ -25,7 +30,7 @@ pages. Never pin LiteLLM 1.82.7, 1.82.8 or 1.107.0 (malicious PyPI releases).
   unless explicitly asked — this project ships with none.
 - **Errors:** Handle them explicitly. Surface failures with clear messages;
   don't swallow exceptions silently.
-- **Shell:** `setup.sh` and `bench.sh` must stay `bash -n` clean, idempotent,
+- **Shell:** `setup.sh`, `bench.sh` and `chat.sh` must stay `bash -n` clean, idempotent,
   and must never require `sudo` (print the command instead).
 - **Frontend (when applicable):** React + Tailwind CSS, deploy target GitHub Pages.
 - **Files:** When emitting a file, output the **complete** file with its path on
